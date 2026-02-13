@@ -27,24 +27,35 @@ async function start() {
   const { state, saveCreds } = await useMultiFileAuthState("auth_info");
   const sock = makeWASocket({
     version,
-    logger: pino({ level: "silent" }),
-    printQRInTerminal: false,
+    logger: pino({ level: "info" }), // changed to info so we can see more debug logs
+    printQRInTerminal: true,          // enable QR printing from Baileys
     auth: state
   });
 
+  // Improved connection.update handler: print full update and lastDisconnect for debugging.
   sock.ev.on("connection.update", (update) => {
+    // print full update so you can paste it here if it still fails
+    console.log("connection.update:", JSON.stringify(update, null, 2));
+
     const { connection, lastDisconnect, qr } = update;
+
     if (qr) {
+      // show QR in terminal and a short message (qrcode-terminal shows a compact QR)
       qrcode.generate(qr, { small: true });
       log.info("Scan the QR above with your WhatsApp (multi-device).");
     }
+
     if (connection === "close") {
+      // log the lastDisconnect object so we can see statusCode / error
+      console.error("Connection closed. lastDisconnect:", JSON.stringify(lastDisconnect || {}, null, 2));
+
       const statusCode = lastDisconnect?.error?.output?.statusCode;
       if (statusCode === DisconnectReason.loggedOut) {
-        log.info("Logged out — delete auth files before restarting.");
+        log.info("Logged out — delete auth files in ./auth_info and re-scan the QR before restarting.");
       } else {
-        log.info("Connection closed, restarting...");
-        start().catch(console.error);
+        log.info("Connection closed for other reason, restarting in 2s...");
+        // avoid tight restart loop
+        setTimeout(() => start().catch(console.error), 2000);
       }
     } else if (connection === "open") {
       log.info("Connected. Ready.");
